@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Task API AJAX Tester</title>
+    <style>
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-top: 1em;
+      }
+      th,
+      td {
+        border: 1px solid #ccc;
+        padding: 0.5em;
+      }
+      button {
+        margin-right: 0.5em;
+      }
+      .loading {
+        display: none;
+        font-style: italic;
+        color: #555;
+      }
+      .error {
+        color: red;
+        margin-left: 0.5em;
+      }
+      input[type="text"],
+      input[type="password"] {
+        margin-bottom: 0.5em;
+        display: block;
+        width: 200px;
+      }
+      #welcomeMsg {
+        margin-bottom: 1em;
+        font-weight: bold;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>🔐 Login</h2>
+    <div id="loginSection">
+      <input id="username" placeholder="Username" />
+      <input id="password" type="password" placeholder="Password" />
+      <button id="loginBtn" onclick="login()">Login</button>
+      <span id="loginLoading" class="loading">Loading…</span>
+      <span id="loginError" class="error"></span>
+    </div>
+    <div id="welcomeMsg" style="display: none"></div>
+
+    <h2>📋 New Task</h2>
+    <input id="newTitle" placeholder="Title" />
+    <input id="newDetails" placeholder="Details" />
+    <label><input id="newCompleted" type="checkbox" /> Completed</label>
+    <button id="addBtn" onclick="addTask()">Add</button>
+    <span id="addLoading" class="loading">Adding…</span>
+    <span id="addError" class="error"></span>
+
+    <h2>📥 Your Tasks</h2>
+    <button id="fetchBtn" onclick="fetchTasks()">Refresh List</button>
+    <span id="fetchLoading" class="loading">Fetching…</span>
+    <span id="fetchError" class="error"></span>
+    <table id="tasksTable">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Title</th>
+          <th>Details</th>
+          <th>Done</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <script>
+      const API = "http://127.0.0.1:8000/api";
+      let token = "";
+
+      async function login() {
+        const errEl = document.getElementById("loginError");
+        errEl.textContent = "";
+        document.getElementById("loginBtn").disabled = true;
+        document.getElementById("loginLoading").style.display = "inline";
+
+        try {
+          const res = await fetch(`${API}/loggin/`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              username: document.getElementById("username").value.trim(),
+              password: document.getElementById("password").value,
+            }),
+          });
+          if (!res.ok) throw new Error(`Login failed (${res.status})`);
+          const data = await res.json();
+          token = data.access;
+
+          // Show welcome
+          document.getElementById("loginSection").style.display = "none";
+          const wn = document.getElementById("welcomeMsg");
+          wn.textContent = `🎉 Welcome, ${document
+            .getElementById("username")
+            .value.trim()}!`;
+          wn.style.display = "block";
+
+          fetchTasks();
+        } catch (err) {
+          errEl.textContent = err.message;
+        } finally {
+          document.getElementById("loginBtn").disabled = false;
+          document.getElementById("loginLoading").style.display = "none";
+        }
+      }
+
+      async function addTask() {
+        const errEl = document.getElementById("addError");
+        errEl.textContent = "";
+        const title = document.getElementById("newTitle").value.trim();
+        if (!title) {
+          errEl.textContent = "Title is required.";
+          return;
+        }
+
+        document.getElementById("addBtn").disabled = true;
+        document.getElementById("addLoading").style.display = "inline";
+
+        try {
+          const res = await fetch(`${API}/taskapi/`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              title,
+              details: document.getElementById("newDetails").value.trim(),
+              completed: document.getElementById("newCompleted").checked,
+            }),
+          });
+          if (!res.ok) {
+            const body = await res.json().catch(() => null);
+            throw new Error(body?.detail || `Add failed (${res.status})`);
+          }
+          document.getElementById("newTitle").value = "";
+          document.getElementById("newDetails").value = "";
+          document.getElementById("newCompleted").checked = false;
+          fetchTasks();
+        } catch (err) {
+          errEl.textContent = err.message;
+        } finally {
+          document.getElementById("addBtn").disabled = false;
+          document.getElementById("addLoading").style.display = "none";
+        }
+      }
+
+      async function fetchTasks() {
+        const errEl = document.getElementById("fetchError");
+        errEl.textContent = "";
+        document.getElementById("fetchBtn").disabled = true;
+        document.getElementById("fetchLoading").style.display = "inline";
+
+        try {
+          const res = await fetch(`${API}/taskapi/`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) throw new Error(`Fetch failed (${res.status})`);
+          const tasks = await res.json();
+          const tbody = document.querySelector("#tasksTable tbody");
+          tbody.innerHTML = "";
+          tasks.forEach((t, i) => {
+            const r = document.createElement("tr");
+            r.innerHTML = `
+            <td>${i + 1}</td>
+            <td><input data-id="${t.id}" data-field="title" value="${
+              t.title
+            }"></td>
+            <td><input data-id="${t.id}" data-field="details" value="${
+              t.details
+            }"></td>
+            <td><input type="checkbox" data-id="${
+              t.id
+            }" data-field="completed" ${t.completed ? "checked" : ""}></td>
+            <td>
+              <button data-action="update" data-id="${t.id}">Update</button>
+              <button data-action="delete" data-id="${t.id}">Delete</button>
+            </td>`;
+            tbody.appendChild(r);
+          });
+        } catch (err) {
+          errEl.textContent = err.message;
+        } finally {
+          document.getElementById("fetchBtn").disabled = false;
+          document.getElementById("fetchLoading").style.display = "none";
+        }
+      }
+
+      document
+        .querySelector("#tasksTable tbody")
+        .addEventListener("click", async (e) => {
+          const btn = e.target.closest("button");
+          if (!btn) return;
+          const id = btn.dataset.id,
+            action = btn.dataset.action;
+          btn.disabled = true;
+          btn.textContent = action === "delete" ? "Deleting…" : "Updating…";
+
+          try {
+            if (action === "delete") {
+              const res = await fetch(`${API}/taskapi/${id}/`, {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${token}` },
+              });
+              if (!res.ok) throw new Error(`Delete failed (${res.status})`);
+            } else {
+              const row = btn.closest("tr");
+              const payload = {};
+              row.querySelectorAll(`input[data-id="${id}"]`).forEach((inp) => {
+                const f = inp.dataset.field;
+                payload[f] = f === "completed" ? inp.checked : inp.value.trim();
+              });
+              console.log("Updating task", id, "with token", token);
+              const res = await fetch(`${API}/taskapi/${id}/`, {
+                method: "PUT",
+                headers: {
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify(payload),
+              });
+              if (!res.ok) {
+                const body = await res.json().catch(() => null);
+                throw new Error(
+                  body?.detail || `Update failed (${res.status})`
+                );
+              }
+            }
+            fetchTasks();
+          } catch (err) {
+            alert(err.message);
+          } finally {
+            btn.disabled = false;
+          }
+        });
+
+      window.addEventListener("unhandledrejection", (e) => {
+        console.error("Unhandled:", e.reason);
+        alert("Unexpected error");
+      });
+    </script>
+  </body>
+</html>
